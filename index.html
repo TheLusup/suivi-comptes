@@ -575,6 +575,15 @@ tbody tr { transition: background-color .15s; }
 .part-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .part-actions .ghost { margin-right: auto; }
 @media (max-width: 760px) { .part-actions .ghost { flex-basis: 100%; order: 2; margin: 0; } }
+/* Tuiles de la vue d'ensemble : cliquables, détail par compte */
+.kpi-btn { display: block; width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.kpi-btn > span { display: block; }
+.kpi-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.classe-liste { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.classe-liste li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.classe-liste li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.classe-liste li > .num { align-items: flex-end; text-align: right; white-space: nowrap; }
+.classe-liste small { color: var(--muted); font-size: 12.5px; overflow-wrap: anywhere; }
 /* Sur grand écran, la fenêtre de répartition est centrée */
 @media (min-width: 761px) {
   .sheet.part-sheet { inset: 0; margin: auto; width: min(440px, calc(100% - 32px)); height: fit-content; border-radius: 24px; padding-bottom: 18px; }
@@ -1770,12 +1779,19 @@ function pageOverview(M) {
   const pace = Number(today.slice(8, 10)) / D.daysInMonth(cm);
   const depasse = F.lignesBudget(V, cm).filter(r => r.budget > 0 && r.spent > r.budget);
 
+  // Tuiles par classe : l'immobilier net de son crédit, les dettes hors crédit immobilier (le total reste le patrimoine net)
   const EMOJIS = { liquidites: '💧', epargne: '🌱', placements: '📈', immobilier: '🏡', autre: '📦', dettes: '💳' };
+  const valTuile = (P, k) => k === 'immobilier' ? P.immoNet : k === 'dettes' ? P.par.dettes + (P.par.immobilier - P.immoNet) : P.par[k];
   const tiles = ['liquidites', 'epargne', 'placements', 'immobilier', 'autre', 'dettes']
-    .filter(k => !['autre', 'immobilier', 'dettes'].includes(k) || now.par[k] !== 0)
-    .map(k => UI.kpi(`<span aria-hidden="true">${EMOJIS[k]}</span> ${CLASSES[k]}`, eur(now.par[k]),
-      `${pct(now.net ? now.par[k] / now.net : null)} du patrimoine · ${UI.delta(now.par[k] - finMoisDernier.par[k])}`))
-    .join('');
+    .filter(k => !['autre', 'immobilier', 'dettes'].includes(k) || Math.abs(valTuile(now, k)) > 0.005 || (k === 'immobilier' && Math.abs(now.par.immobilier) > 0.005))
+    .map(k => {
+      const v = valTuile(now, k);
+      const sub = `${pct(now.net ? v / now.net : null)} du patrimoine · ${UI.delta(v - valTuile(finMoisDernier, k))}`
+        + (k === 'immobilier' ? `<br>brut ${eur(now.par.immobilier)} · crédit ${eur(now.immoNet - now.par.immobilier)}` : '');
+      return `<button type="button" class="kpi kpi-btn" data-classe="${k}" aria-haspopup="dialog">
+        <span class="kpi-label"><span aria-hidden="true">${EMOJIS[k]}</span> ${k === 'immobilier' ? 'Immobilier net' : CLASSES[k]}</span>
+        <span class="kpi-value">${eur(v)}</span><span class="kpi-sub">${sub}</span></button>`;
+    }).join('');
 
   // Rappel du prix au m² retenu pour chaque bien ; il se modifie dans l'onglet Immobilier
   const biensM2 = (M.immobilier || []).filter(b => Immo.surface(b));
@@ -1836,9 +1852,44 @@ function pageOverview(M) {
         <tfoot><tr><td colspan="2">Total</td><td class="num">${eur(now.net, true)}</td><td></td></tr></tfoot></table></div>`, { cls: 'span-7' })}
 
       ${UI.card('Mes abonnements', carteAbonnements(M), { sub: 'Prélèvements récurrents et prochaine échéance', cls: 'span-5' })}
-    </div>`;
+    </div>
+    <dialog id="classe-sheet" class="sheet part-sheet" aria-labelledby="classe-titre"></dialog>`;
+
+  // Détail d'une tuile : où se trouve l'argent de la classe, compte par compte (à votre part), ou bien par bien
+  const detailClasse = k => {
+    let lignes;
+    if (k === 'immobilier') {
+      lignes = (M.immobilier || []).map(b => {
+        const q = Immo.part(b), v = Immo.valeur(b, today) * q, d = Immo.crd(b, today) * q;
+        return { nom: b.nom, info: `${q < 1 ? `votre part (${pct(q)}) : ` : ''}valeur ${eur(v)} · crédit restant ${eur(d)}`, v: v - d };
+      });
+    } else {
+      lignes = M.comptes.filter(c => F.classe(c) === k).map(c => {
+        const brut = F.valeur(M, c.id, today), v = brut * c.quotePart;
+        const info = [esc(c.banque), esc(typeInfo(c.type).label), c.quotePart < 1 ? `votre part ${pct(c.quotePart)} de ${eur(brut, true)}` : ''];
+        return { nom: c.nom, info: info.filter(Boolean).join(' · '), v };
+      });
+    }
+    lignes = lignes.filter(l => Math.abs(l.v) > 0.005).sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+    const total = valTuile(now, k);
+    return `<div class="sheet-poignee" aria-hidden="true"></div>
+      <h2 id="classe-titre"><span aria-hidden="true">${EMOJIS[k]}</span> ${k === 'immobilier' ? 'Immobilier net' : CLASSES[k]} · ${eur(total)}</h2>
+      <ul class="classe-liste">${lignes.map(l => `<li><span><strong>${esc(l.nom)}</strong><small>${l.info}</small></span>
+        <span class="num"><strong>${eur(l.v, true)}</strong><small>${pct(total ? l.v / total : null)}</small></span></li>`).join('') || '<li class="muted">Rien dans cette classe.</li>'}</ul>
+      <div class="part-actions"><button type="button" class="btn small" id="classe-fermer">Fermer</button></div>`;
+  };
 
   return { html, after() {
+    const dlg = document.getElementById('classe-sheet');
+    document.querySelectorAll('.kpi-btn').forEach(b => b.addEventListener('click', () => {
+      dlg.innerHTML = detailClasse(b.dataset.classe);
+      dlg.querySelector('#classe-fermer').addEventListener('click', () => dlg.close());
+      dlg.showModal();
+    }));
+    dlg.addEventListener('click', e => {
+      const r = dlg.getBoundingClientRect();
+      if (e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dlg.close();
+    });
     const months = F.mois(M, 24);
     const P = months.map(mk => F.patrimoine(M, F.dateFin(mk)));
     const keys = ['liquidites', 'epargne', 'placements', 'autre'].filter(k => P.some(p => p.par[k] !== 0));
@@ -1850,7 +1901,7 @@ function pageOverview(M) {
 }
 
 /* ---------- Dépenses ---------- */
-/* Vue de la page Dépenses : une banque (ses comptes, virements vers vos autres comptes compris, sans budget),
+/* Vue de la page Dépenses : une banque (ses comptes à votre part, virements vers vos autres comptes compris, sans budget),
    ou tous les comptes, où les virements entre vos comptes sont neutralisés (retirés des deux côtés) et où
    un compte partagé (quotePart < 1, ex. compte joint) ne compte que pour votre part : ses opérations sont
    réduites à cette part, et les apports du co-titulaire (« Participation conjoint »), qui financent la sienne,
@@ -1893,10 +1944,14 @@ function vueDepenses(M, banque) {
     return V;
   }
   const ids = new Set(comptesAvecOps(M, banque).map(c => c.id));
-  const transactions = M.transactions.filter(t => ids.has(t.compte));
+  // Opérations à votre part (règle du compte et exceptions), comme dans la vue consolidée ; les virements internes
+  // restent entiers (mouvements entre vos comptes). Les apports du co-titulaire que la vue consolidée retire
+  // (compte partagé, sans exception) restent affichés, à 0 € pour vous.
+  const aVotrePart = new Map(opsVotrePart(M).map(v => [v.brut || v, v]));
+  const transactions = M.transactions.filter(t => ids.has(t.compte)).map(t => interne(t) ? t
+    : aVotrePart.get(t) || Object.assign(Object.create(t), { montant: 0, total: t.montant, brut: t }));
   const V = { ...M, transactions, internes: transactions.filter(interne), banque, idsBanque: [...ids],
-    // Les apports du co-titulaire sont une entrée d'argent du compte, pas une baisse de ses dépenses
-    budget: { ...M.budget, mensuel: {}, exceptions: {}, exclues: [...M.budget.exclues, normKey(APPORT_COTITULAIRE)] } };
+    budget: { ...M.budget, mensuel: {}, exceptions: {} } };
   delete V._pnlPlan;
   return V;
 }
