@@ -614,12 +614,25 @@ tr.ana-clic:focus-visible { outline: 2px solid var(--accent, currentColor); outl
 .ana-these.critical { background: var(--critical-soft); }
 .ana-these h4 { margin: 0 0 4px; font-size: 13px; }
 .ana-these ul { margin: 0; padding-left: 18px; font-size: 13px; }
-.ana-conseils { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ana-conseils { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .ana-conseils ul { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 @media (max-width: 900px) { .ana-theses, .ana-conseils { grid-template-columns: 1fr; } }
 .ana-fiche h3.cats-titre, .ana-conseils h3.cats-titre { font-size: 15px; margin: 20px 0 10px; }
 .ana-conseils h3.cats-titre { margin-top: 0; }
+.tag-env { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .02em; padding: 1px 6px; border-radius: 999px; vertical-align: 1px; white-space: nowrap; }
+.tag-env.pea { background: var(--good-soft); color: var(--good-text); }
+.tag-env.cto { background: var(--surface-3); color: var(--text-2); }
+.ana-filtres { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+
+/* Analyses : justificatifs et comparables */
+.ana-raison { margin-top: 2px; font-weight: normal; }
+.ana-criteres { list-style: none; padding: 0; margin: 0 0 8px; display: grid; gap: 4px; }
+.ana-criteres li span[aria-hidden] { display: inline-block; width: 1.2em; font-weight: 700; }
+.ana-criteres li.ok span[aria-hidden] { color: var(--good-text); }
+.ana-criteres li.ko { color: var(--muted); }
+.ana-criteres li.ko span[aria-hidden] { color: var(--critical-text); }
+.ana-pairs tr.ana-soi td { background: var(--surface-2); font-weight: 600; }
 
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -4078,14 +4091,39 @@ const Ana = {
       .filter(x => x.a);
   },
   opportunites: M => Ana.liste(M).filter(a => a.opportunite).sort((x, y) => y.ecart - x.ecart),
+  // Enveloppe : « pea » = siège dans l'UE / EEE (achetable en PEA et en CTO), « cto » = compte-titres seulement
+  env: a => a.enveloppe === 'pea' ? '<span class="tag-env pea" title="Siège dans l’Union européenne ou l’EEE : achetable en PEA et en compte-titres (à confirmer auprès du courtier)">PEA + CTO</span>'
+    : a.enveloppe === 'cto' ? '<span class="tag-env cto" title="Siège hors Union européenne / EEE : compte-titres seulement">CTO</span>' : '',
+  ecartZone: (M, a) => M.analyses?.ecartMedianZones?.[a.zone] ?? M.analyses?.ecartMedian ?? null,
+  filtre: state => a => (!state.anaEnv || a.enveloppe === state.anaEnv) && (!state.anaZone || a.zone === state.anaZone),
 };
+const ZONES_ANA = ['Europe', 'Amérique du Nord', 'Asie-Pacifique développée', 'Émergents'];
+// Multiple de l'action comparé à celui de ses pairs (PER attendu, ou cours / actif net pour banques, assurances, foncières)
+Ana.multiple = a => a.multiplePairs ? (a.multiplePairs.type === 'P/ANC' ? a.pb : a.perFwd) : null;
+// Une ligne de justification chiffrée : multiple vs pairs, consensus, DCF, décote vs zone
+Ana.raison = a => {
+  const m = a.methodes || {}, mp = a.multiplePairs, mu = Ana.multiple(a), d = mp?.type === 'P/ANC' ? 2 : 1, r = [];
+  if (mp && mu != null) r.push(`${mp.type === 'P/ANC' ? 'cours / actif net' : 'PER attendu'} ${Ana.num(mu, d)} contre ${Ana.num(mp.valeur, d)} pour ${mp.n} pairs`);
+  if (m.analystes != null && a.cours) r.push(`analystes ${pctSigned(m.analystes / a.cours - 1)}`);
+  if (m.dcf != null && a.cours) r.push(`DCF ${pctSigned(m.dcf / a.cours - 1)}`);
+  if (a.ecartRelatif != null) r.push(`${pctSigned(a.ecartRelatif)} vs sa zone`);
+  return r.join(' · ');
+};
+// Filtres de l'onglet Analyses : enveloppe (PEA / CTO) et zone
+function filtresAnalyses(state) {
+  const bouton = (attr, k, l, actif) => `<button type="button" class="onglet" data-${attr}="${esc(k)}" aria-pressed="${actif === k}">${esc(l)}</button>`;
+  return `<div class="span-12 ana-filtres">
+    <div class="onglets" role="group" aria-label="Enveloppe">${[['', 'Toutes enveloppes'], ['pea', 'Éligibles PEA'], ['cto', 'CTO seulement']].map(([k, l]) => bouton('env', k, l, state.anaEnv || '')).join('')}</div>
+    <div class="onglets" role="group" aria-label="Zone">${[['', 'Toutes zones'], ...ZONES_ANA.map(z => [z, z])].map(([k, l]) => bouton('zone', k, l, state.anaZone || '')).join('')}</div>
+  </div>`;
+}
 
 // Tableau compact de fiches (ligne cliquable : ouvre la fiche dans l'onglet Analyses)
-function tableAnalyses(rows, { avecPoids = false, total = 0, lien = false } = {}) {
+function tableAnalyses(rows, { avecPoids = false, total = 0, lien = false, raison = false } = {}) {
   return `<div class="table-wrap"><table class="table-analyses">
     <thead><tr><th>Action</th><th>Secteur</th><th class="num">Cours</th><th class="num">Juste valeur</th><th class="num">Écart</th><th>Verdict</th><th class="num">Qualité</th>${avecPoids ? '<th class="num">Poids</th>' : ''}</tr></thead>
-    <tbody>${rows.map(({ a, v }) => `<tr class="ana-ligne${lien ? ' ana-clic' : ''}" data-sym="${esc(a.sym)}" ${lien ? 'tabindex="0" title="Ouvrir la fiche"' : ''} data-texte="${esc((a.nom + ' ' + a.sym + ' ' + a.ticker + ' ' + (a.secteur || '') + ' ' + (a.industrie || '')).toLowerCase())}">
-      <td><strong>${esc(a.nom)}</strong> <span class="muted small">${esc(a.sym)}</span>${a.commentaire ? ' <span class="muted small" title="Commentaire rédigé">✎</span>' : ''}</td>
+    <tbody>${rows.map(({ a, v }) => `<tr class="ana-ligne${lien ? ' ana-clic' : ''}" data-sym="${esc(a.sym)}" ${lien ? 'tabindex="0" title="Ouvrir la fiche"' : ''}>
+      <td><strong>${esc(a.nom)}</strong> <span class="muted small">${esc(a.sym)}</span> ${Ana.env(a)}${a.commentaire ? ' <span class="muted small" title="Commentaire rédigé">✎</span>' : ''}${raison && a.type === 'action' ? `<div class="ana-raison small muted">${esc(Ana.raison(a))}</div>` : ''}</td>
       <td class="small muted">${esc(a.secteur || (a.type === 'etf' ? 'ETF' : '—'))}</td>
       <td class="num">${Ana.prix(a, a.cours)}</td>
       <td class="num">${Ana.prix(a, a.justeValeur)}</td>
@@ -4105,7 +4143,7 @@ function ficheAction(M, a) {
     <div class="table-wrap"><table><thead><tr><th>Méthode</th><th class="num">Valeur</th><th class="num">vs cours</th><th>Détail</th></tr></thead><tbody>
       ${ligneMethode('Objectif des analystes', m.analystes, o.n ? `moyenne de ${esc(o.n)} analyste${o.n > 1 ? 's' : ''} · fourchette ${Ana.prix(a, o.bas)} à ${Ana.prix(a, o.haut)}` : 'pas de consensus')}
       ${ligneMethode('Comparables', m.comparables, a.multiplePairs ? `${a.multiplePairs.type} médian ${Ana.num(a.multiplePairs.valeur, a.multiplePairs.type === 'P/ANC' ? 2 : 1)} sur ${esc(a.multiplePairs.n)} sociétés (${a.multiplePairs.niveau === 'secteur' ? 'secteur' : 'industrie'} « ${esc(a.multiplePairs.groupe || a.secteur)} »)` : 'pas assez de sociétés comparables')}
-      ${ligneMethode('DCF simplifié', m.dcf, a.dcf ? `croissance ${pct(a.dcf.croissance)} sur 5 ans puis ${pct(a.dcf.croissanceFinale)} · actualisation ${pct(a.dcf.actualisation)}` : 'bénéfice attendu négatif ou inconnu')}
+      ${ligneMethode('DCF simplifié', m.dcf, a.dcf ? `croissance ${pct(a.dcf.croissance)} sur 5 ans puis ${pct(a.dcf.croissanceFinale)} · actualisation ${pct(a.dcf.actualisation)}${a.dcf.primePays ? ` (dont ${pct(a.dcf.primePays)} de prime de risque pays émergent)` : ''}` : 'bénéfice attendu négatif ou inconnu')}
     </tbody><tfoot><tr><td>Juste valeur retenue</td><td class="num">${Ana.prix(a, a.justeValeur)}</td><td class="num">${Ana.ecart(a.ecart)}</td><td class="small muted">médiane des méthodes${a.bornee ? ', ramenée dans la fourchette des analystes' : ''} · confiance ${esc(a.confiance || '—')}</td></tr></tfoot></table></div>`;
   const ratio = (label, v, title = '') => `<div class="ana-ratio" ${title ? `title="${esc(title)}"` : ''}><span class="muted small">${label}</span><strong>${v}</strong></div>`;
   const ratios = `<div class="ana-ratios">
@@ -4124,6 +4162,37 @@ function ficheAction(M, a) {
     ${ratio('Sur 52 semaines', pctSigned(a.var52))}
     ${ratio('vs plus haut 52 sem.', pctSigned(a.vsHaut52))}
   </div>`;
+  // Pourquoi l'action ressort (ou non) : critères de la veille, un par un
+  const so = M.analyses.methode?.opportunite || {}, cr = a.criteres;
+  const critere = (ok, txt) => `<li class="${ok ? 'ok' : 'ko'}"><span aria-hidden="true">${ok ? '✓' : '✗'}</span> <span class="sr-only">${ok ? 'rempli' : 'non rempli'} : </span>${txt}</li>`;
+  const criteres = cr ? `<h3 class="cats-titre">Pourquoi elle ${a.opportunite ? 'ressort dans la veille' : 'n’est pas retenue par la veille'}</h3>
+    <ul class="ana-criteres">
+      ${critere(cr.decote, `Décote d’au moins ${pct(so.ecartMin)} : ${a.ecart == null ? '—' : pctSigned(a.ecart)}`)}
+      ${critere(cr.relatif, `Au moins ${Math.round((so.ecartRelatifMin || 0) * 100)} points de plus que la médiane des actions « ${esc(a.zone || '')} » : ${a.ecartRelatif == null ? '—' : pctSigned(a.ecartRelatif)}`)}
+      ${critere(cr.qualite, `Qualité d’au moins ${esc(so.qualiteMin)}/100 : ${a.qualite ?? '—'}`)}
+      ${critere(cr.methodes, `Au moins ${esc(so.methodesMin)} méthodes d’évaluation, dont une sur le bénéfice : ${Object.keys(m).length}`)}
+      ${critere(cr.convergence, 'Méthodes qui ne divergent pas du simple au double')}
+      ${critere(cr.redressement, 'Bénéfice actuel positif et croissance prévue de moins de 50 % (pas un pari sur un redressement)')}
+      ${critere(cr.piege, `PER attendu d’au moins ${esc(so.perFwdMin)} (sinon risque de « piège de valeur ») : ${Ana.num(a.perFwd)}`)}
+      ${critere(cr.consensus, 'Objectif moyen des analystes au-dessus du cours')}
+    </ul>${Ana.raison(a) ? `<p class="small muted">En chiffres : ${esc(Ana.raison(a))}.</p>` : ''}` : '';
+  // Comparables : les sociétés retenues, du moins cher au plus cher, avec l'action à sa place
+  const mp = a.multiplePairs, mu = Ana.multiple(a);
+  let comparables = '';
+  if (mp && Array.isArray(mp.liste) && mp.liste.length) {
+    const d = mp.type === 'P/ANC' ? 2 : 1;
+    const lignes = mp.liste.map(([s, v]) => ({ s, v, f: M.analyses.actions[s] }));
+    if (mu != null) lignes.push({ s: a.sym, v: mu, f: a, soi: true });
+    lignes.sort((x, y) => x.v - y.v);
+    const rang = lignes.findIndex(x => x.soi) + 1;
+    comparables = `<h3 class="cats-titre">Sociétés comparables <span class="muted small">${mp.niveau === 'secteur' ? 'secteur' : 'industrie'} « ${esc(mp.groupe || a.secteur || '')} » · zone ${esc(mp.zone || a.zone || '')}</span></h3>
+      <div class="table-wrap"><table class="table-analyses ana-pairs"><thead><tr><th>Société</th><th>Pays</th><th class="num">${mp.type === 'P/ANC' ? 'Cours / actif net' : 'PER attendu'}</th><th class="num">Écart à sa juste valeur</th><th>Verdict</th></tr></thead>
+      <tbody>${lignes.map(x => `<tr class="ana-ligne${x.soi ? ' ana-soi' : ' ana-clic'}" data-sym="${esc(x.s)}" ${x.soi ? '' : 'tabindex="0" title="Ouvrir la fiche"'}>
+        <td><strong>${esc(x.f?.nom || x.s)}</strong> <span class="muted small">${esc(x.s)}</span>${x.soi ? ' <span class="status neutral">cette action</span>' : ''}</td>
+        <td class="small muted">${esc(x.f?.pays || '—')}</td><td class="num">${Ana.num(x.v, d)}</td><td class="num">${Ana.ecart(x.f?.ecart)}</td><td>${x.f ? Ana.badge(x.f) : ''}</td></tr>`).join('')}</tbody>
+      <tfoot><tr><td colspan="2">Médiane des ${mp.n} pairs</td><td class="num">${Ana.num(mp.valeur, d)}</td><td colspan="2" class="small muted">${mu != null && mp.valeur ? `l’action se paie ${pctSigned(mu / mp.valeur - 1)} par rapport à la médiane${rang ? ` (rang ${rang} sur ${lignes.length}, du moins cher au plus cher)` : ''}` : ''}</td></tr></tfoot></table></div>
+      <p class="small muted">Valeur par les comparables = multiple médian des pairs × ${mp.type === 'P/ANC' ? 'actif net par action' : 'bénéfice attendu par action'} de l’action. Pairs pris dans la même zone, parmi les actions suivies (même industrie, ou même secteur s’il est homogène).</p>`;
+  }
   const c = a.commentaire;
   const hote = s => { try { return new URL(s).hostname || s; } catch { return s; } };
   const liste = l => (Array.isArray(l) ? l : l ? [l] : []).map(x => `<li>${esc(x)}</li>`).join('');
@@ -4140,15 +4209,17 @@ function ficheAction(M, a) {
   return UI.card(`${esc(a.nom)} <span class="muted small">${esc(a.sym)}</span>`, `
     ${detenu}
     <div class="kpis four">
-      ${UI.kpi('Cours', Ana.prix(a, a.cours), `${esc(a.place || '')}${a.devise && a.devise !== 'EUR' ? ` · ${esc(a.devise)}` : ''}`)}
+      ${UI.kpi('Cours', Ana.prix(a, a.cours), `${esc(a.place || '')}${a.devise && a.devise !== 'EUR' ? ` · ${esc(a.devise)}` : ''}${a.pays ? ` · siège : ${esc(a.pays)}` : ''}`)}
       ${UI.kpi('Juste valeur estimée', Ana.prix(a, a.justeValeur), a.confiance ? `confiance ${esc(a.confiance)}` : '')}
-      ${UI.kpi('Écart', a.ecart == null ? '—' : pctSigned(a.ecart), `${Ana.badge(a)}${a.ecartRelatif != null ? `<br><span class="muted small">${pctSigned(a.ecartRelatif)} vs médiane des actions suivies</span>` : ''}`)}
+      ${UI.kpi('Écart', a.ecart == null ? '—' : pctSigned(a.ecart), `${Ana.badge(a)}${a.ecartRelatif != null ? `<br><span class="muted small">${pctSigned(a.ecartRelatif)} vs médiane ${a.zone ? `des actions « ${esc(a.zone)} » (${pctSigned(Ana.ecartZone(M, a))})` : 'des actions suivies'}</span>` : ''}`)}
       ${UI.kpi('Qualité', a.qualite == null ? '—' : `${a.qualite}/100`, 'ROE, marge, dette, croissance')}
     </div>
     ${a.alertes?.length ? `<ul class="ana-alertes">${a.alertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${criteres}
     ${methodes}
+    ${comparables}
     <h3 class="cats-titre">Ratios</h3>${ratios}
-    ${commentaire}`, { sub: `${esc([a.secteur, a.industrie].filter(Boolean).join(' · '))}${a.opportunite ? ' · <span class="status good">Opportunité de la veille</span>' : ''}`, cls: 'span-12 ana-fiche', actions: '<button type="button" class="btn ghost" id="ana-fermer">Fermer</button>' });
+    ${commentaire}`, { sub: `${Ana.env(a)} ${esc([a.zone, a.secteur, a.industrie].filter(Boolean).join(' · '))}${a.opportunite ? ' · <span class="status good">Opportunité de la veille</span>' : ''}`, cls: 'span-12 ana-fiche', actions: '<button type="button" class="btn ghost" id="ana-fermer">Fermer</button>' });
 }
 
 /* Onglet Analyses : recherche, mes lignes, opportunités, univers */
@@ -4165,34 +4236,40 @@ function pageAnalyses(M, state) {
   const mesRows = [...parSym.values()].sort((x, y) => y.v - x.v), totalMes = mesRows.reduce((s, x) => s + x.v, 0);
   const actionsMes = mesRows.filter(x => x.a.type === 'action' && x.a.ecart != null);
   const compteV = k => actionsMes.filter(x => x.a.verdict.includes(k)).length;
-  const opps = Ana.opportunites(M);
-  const univers = tout.filter(a => a.type === 'action').sort((x, y) => (y.ecart ?? -9) - (x.ecart ?? -9));
-  const html = `${titre}<p class="muted">${tout.length} titres suivis · veille du ${Ana.date(M)}${M.analyses.ecartMedian != null ? ` · écart médian des actions suivies ${pctSigned(M.analyses.ecartMedian)} (biais optimiste des analystes)` : ''}</p></div>
+  const garde = Ana.filtre(state);
+  const opps = Ana.opportunites(M).filter(garde);
+  const univers = tout.filter(a => a.type === 'action').filter(garde).sort((x, y) => (y.ecart ?? -9) - (x.ecart ?? -9));
+  const html = `${titre}<p class="muted">${tout.length} titres suivis · veille du ${Ana.date(M)}${M.analyses.ecartMedianZones ? ` · écart médian (biais optimiste des analystes) : ${Object.entries(M.analyses.ecartMedianZones).map(([z, v]) => `${esc(z)} ${pctSigned(v)}`).join(', ')}` : M.analyses.ecartMedian != null ? ` · écart médian des actions suivies ${pctSigned(M.analyses.ecartMedian)} (biais optimiste des analystes)` : ''}</p></div>
     <div class="grid">
       ${Ana.perimee(M) ? `<div class="alert warning span-12">La dernière veille date du ${Ana.date(M)} : les cours et estimations peuvent avoir changé. Relancez <code>scripts/analyser-actions.ps1</code>.</div>` : ''}
       <section class="card span-12 ana-recherche">
         <label class="ana-champ"><span class="sr-only">Rechercher une action</span>
-          <input type="search" id="ana-q" placeholder="Rechercher une action : nom, ticker ou secteur (ex. Sanofi, TTE, banque)" autocomplete="off" value="${esc(state.anaQ || '')}">
+          <input type="search" id="ana-q" placeholder="Rechercher une action : nom, ticker ou secteur (ex. Sanofi, Apple, ASML, banque)" autocomplete="off" value="${esc(state.anaQ || '')}">
         </label>
         <div id="ana-suggestions" class="ana-suggestions" role="listbox" aria-label="Résultats"></div>
-        <p class="small muted">Recherche sur les ${tout.length} titres suivis : SBF 120 et vos lignes. Une action absente : demandez à Claude « analyse &lt;nom&gt; », elle sera ajoutée à la veille.</p>
+        <p class="small muted">Recherche sur les ${tout.length} titres suivis : SBF 120, grandes valeurs américaines, européennes, asiatiques et des marchés émergents, et vos lignes. « PEA + CTO » : siège dans l’Union européenne ou l’EEE ; « CTO » : compte-titres seulement. Une action absente : demandez à Claude « analyse &lt;nom&gt; », elle sera ajoutée à la veille.</p>
       </section>
       ${sel ? ficheAction(M, sel) : ''}
       <section class="card span-12"><div class="kpis four">
         ${UI.kpi('Vos actions sous-évaluées', `<span class="status good">${compteV('sous')}</span>`, `sur ${actionsMes.length} actions évaluées`)}
         ${UI.kpi('Proches de leur valeur', `<span class="status neutral">${compteV('proche')}</span>`, 'écart de moins de 10 %')}
         ${UI.kpi('Vos actions surévaluées', `<span class="status critical">${compteV('sur')}</span>`, 'écart de plus de 10 %')}
-        ${UI.kpi('Opportunités de la veille', `<span class="status good">${opps.length}</span>`, `sur ${univers.length} actions`)}
+        ${UI.kpi('Opportunités de la veille', `<span class="status good">${opps.length}</span>`, `sur ${univers.length} actions${state.anaEnv || state.anaZone ? ' (filtre actif)' : ''}`)}
       </div></section>
       ${mesRows.length ? UI.card('Vos lignes', tableAnalyses(mesRows, { avecPoids: true, total: totalMes, lien: true }), { sub: 'Lignes actuelles de vos comptes-titres et PEA, de la plus grosse à la plus petite', cls: 'span-12' }) : ''}
-      ${UI.card('Opportunités de la veille', opps.length ? tableAnalyses(opps.map(a => ({ a })), { lien: true }) : UI.empty('Aucune action ne remplit tous les critères aujourd’hui.'),
-        { sub: 'Décote d’au moins 15 %, qualité d’au moins 50/100, décote d’au moins 10 points de plus que la médiane des actions suivies, au moins 2 méthodes qui ne divergent pas du simple au double, sans redressement attendu ni « piège de valeur », objectif des analystes au-dessus du cours', cls: 'span-12' })}
-      ${UI.repli('ana-univers', 'Toutes les actions suivies', tableAnalyses(univers.map(a => ({ a })), { lien: true }), { sub: `${univers.length} actions, de la plus décotée à la plus chère`, state })}
+      ${filtresAnalyses(state)}
+      ${UI.card('Opportunités de la veille', opps.length ? tableAnalyses(opps.map(a => ({ a })), { lien: true, raison: true }) : UI.empty('Aucune action ne remplit tous les critères aujourd’hui avec ce filtre.'),
+        { sub: 'Décote d’au moins 15 %, qualité d’au moins 50/100, décote d’au moins 10 points de plus que la médiane des actions de sa zone, au moins 2 méthodes qui ne divergent pas du simple au double, sans redressement attendu ni « piège de valeur », objectif des analystes au-dessus du cours', cls: 'span-12' })}
+      ${UI.repli('ana-univers', 'Toutes les actions suivies', tableAnalyses(univers.map(a => ({ a })), { lien: true }), { sub: `${univers.length} actions, de la plus décotée à la plus chère${state.anaEnv || state.anaZone ? ' (filtre actif)' : ''}`, state })}
       ${M.analyses.erreurs?.length ? UI.repli('ana-erreurs', 'Titres non analysés', `<ul class="small">${M.analyses.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul>`, { sub: `${M.analyses.erreurs.length} symbole${M.analyses.erreurs.length > 1 ? 's' : ''} à vérifier dans referentiels/univers-actions.json`, state }) : ''}
-      <section class="card span-12"><p class="small muted">${AVERTISSEMENT_ANALYSES} Méthode : juste valeur = médiane de l’objectif moyen des analystes, des comparables (multiple médian de l’industrie ou du secteur) et d’un DCF simplifié sur le bénéfice distribuable, bornée par la fourchette des objectifs des analystes. <strong>Biais à garder en tête :</strong> les objectifs des analystes sont en moyenne au-dessus des cours, donc les écarts aussi${M.analyses.ecartMedian != null ? ` (écart médian des actions suivies : ${pctSigned(M.analyses.ecartMedian)})` : ''} ; comparez une action à ce repère plutôt qu’à zéro. Qualité : rentabilité des capitaux propres, marge, endettement et croissance attendue. Détail dans <code>scripts/analyser-actions.ps1</code>.</p></section>
+      <section class="card span-12"><p class="small muted">${AVERTISSEMENT_ANALYSES} Méthode : juste valeur = médiane de l’objectif moyen des analystes, des comparables (multiple médian de l’industrie ou du secteur) et d’un DCF simplifié sur le bénéfice distribuable, bornée par la fourchette des objectifs des analystes. <strong>Biais à garder en tête :</strong> les objectifs des analystes sont en moyenne au-dessus des cours, donc les écarts aussi${M.analyses.ecartMedian != null ? ` (écart médian des actions suivies : ${pctSigned(M.analyses.ecartMedian)})` : ''} ; comparez une action à ce repère plutôt qu’à zéro. Comparables et repère sont calculés par zone (Europe, Amérique du Nord, Asie-Pacifique développée, Émergents), dont les niveaux de valorisation diffèrent ; les émergents ont une prime de risque pays de 2 points dans le DCF. Actions hors zone euro : risque de change. Qualité : rentabilité des capitaux propres, marge, endettement et croissance attendue. Détail dans <code>scripts/analyser-actions.ps1</code>.</p></section>
     </div>`;
   return { html, after() {
     UI.suivreReplis(state);
+    document.querySelectorAll('.ana-filtres .onglet').forEach(b => b.addEventListener('click', () => {
+      if ('env' in b.dataset) state.anaEnv = b.dataset.env; else state.anaZone = b.dataset.zone;
+      App.render({ garderScroll: true });
+    }));
     const ouvrir = sym => { state.actionSel = sym; App.render(); };
     document.querySelectorAll('tr.ana-ligne.ana-clic').forEach(tr => {
       tr.addEventListener('click', () => ouvrir(tr.dataset.sym));
@@ -4255,14 +4332,16 @@ function carteAnalysesConseils(M) {
   const mes = Ana.mesLignes(M).filter(x => x.a.type === 'action' && x.a.ecart != null);
   const sur = mes.filter(x => x.a.verdict.includes('sur')).sort((x, y) => x.a.ecart - y.a.ecart);
   const sous = mes.filter(x => x.a.verdict.includes('sous')).sort((x, y) => y.a.ecart - x.a.ecart);
-  const opps = Ana.opportunites(M).filter(a => !mes.some(x => x.a.sym === a.sym)).slice(0, 5);
-  const item = (a, extra = '') => `<li><a class="link" href="#analyses" data-sym="${esc(a.sym)}">${esc(a.nom)}</a> ${Ana.ecart(a.ecart)} <span class="muted small">${extra}</span></li>`;
+  const horsPf = Ana.opportunites(M).filter(a => !mes.some(x => x.a.sym === a.sym));
+  const oppsPea = horsPf.filter(a => a.enveloppe === 'pea').slice(0, 5), oppsCto = horsPf.filter(a => a.enveloppe !== 'pea').slice(0, 5);
+  const item = (a, extra = '', raison = false) => `<li><a class="link" href="#analyses" data-sym="${esc(a.sym)}">${esc(a.nom)}</a> ${Ana.ecart(a.ecart)} <span class="muted small">${extra}</span>${raison ? `<div class="ana-raison small muted">${esc(Ana.raison(a))}</div>` : ''}</li>`;
   const bloc = (t, l) => `<div><h3 class="cats-titre">${t}</h3>${l}</div>`;
   return UI.card('Valorisation de vos actions et veille', `
     <div class="ana-conseils">
       ${bloc('Vos lignes surévaluées', sur.length ? `<ul>${sur.map(x => item(x.a, `cours ${Ana.prix(x.a, x.a.cours)}, juste valeur ${Ana.prix(x.a, x.a.justeValeur)}`)).join('')}</ul>` : '<p class="small muted">Aucune.</p>')}
       ${bloc('Vos lignes sous-évaluées', sous.length ? `<ul>${sous.map(x => item(x.a, `qualité ${esc(x.a.qualite ?? '—')}`)).join('')}</ul>` : '<p class="small muted">Aucune.</p>')}
-      ${bloc('Opportunités hors portefeuille', opps.length ? `<ul>${opps.map(a => item(a, `${esc(a.secteur || '')} · qualité ${esc(a.qualite)}`)).join('')}</ul>` : '<p class="small muted">Aucune aujourd’hui.</p>')}
+      ${bloc('Opportunités éligibles PEA', oppsPea.length ? `<ul>${oppsPea.map(a => item(a, `${esc(a.secteur || '')} · qualité ${esc(a.qualite)}`, true)).join('')}</ul>` : '<p class="small muted">Aucune aujourd’hui.</p>')}
+      ${bloc('Opportunités CTO seulement', oppsCto.length ? `<ul>${oppsCto.map(a => item(a, `${esc(a.pays || a.zone || '')} · ${esc(a.secteur || '')} · qualité ${esc(a.qualite)}`, true)).join('')}</ul>` : '<p class="small muted">Aucune aujourd’hui.</p>')}
     </div>
     <p class="small muted">Une ligne surévaluée n’est pas forcément à vendre, ni une sous-évaluée à acheter : lisez la fiche et ses alertes avant toute décision. ${AVERTISSEMENT_ANALYSES} <a class="link" href="#analyses">Ouvrir les analyses →</a></p>`,
     { sub: `Veille du ${Ana.date(M)} · ${mes.length} action${mes.length > 1 ? 's' : ''} en portefeuille évaluée${mes.length > 1 ? 's' : ''}`, cls: 'span-12' });
