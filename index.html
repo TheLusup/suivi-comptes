@@ -594,6 +594,33 @@ tbody tr { transition: background-color .15s; }
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* ---------- Analyses (valorisation des actions, veille) ---------- */
+tr.ana-clic { cursor: pointer; }
+tr.ana-clic:hover { background: var(--surface-2); }
+tr.ana-clic:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: -2px; }
+.table-analyses .status { white-space: nowrap; }
+.ana-champ input { width: 100%; font-size: 16px; padding: 12px 16px; border-radius: var(--radius-sm); border: 1px solid var(--border); background: var(--surface-2); color: var(--text); box-sizing: border-box; }
+.ana-champ input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.ana-suggestions { display: grid; gap: 4px; margin-top: 8px; }
+.ana-suggestions:empty { display: none; }
+.ana-sugg { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; padding: 10px 12px; border: 0; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text); font: inherit; cursor: pointer; }
+.ana-sugg:hover, .ana-sugg:focus-visible { background: var(--surface-3); }
+.ana-ratios { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.ana-ratio { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.ana-alertes { margin: 12px 0 0; padding-left: 18px; font-size: 13px; color: var(--warning-text); }
+.ana-theses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.ana-these { padding: 10px 14px; border-radius: var(--radius-sm); }
+.ana-these.good { background: var(--good-soft); }
+.ana-these.critical { background: var(--critical-soft); }
+.ana-these h4 { margin: 0 0 4px; font-size: 13px; }
+.ana-these ul { margin: 0; padding-left: 18px; font-size: 13px; }
+.ana-conseils { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ana-conseils ul { margin: 0; padding-left: 18px; font-size: 13px; display: grid; gap: 4px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 900px) { .ana-theses, .ana-conseils { grid-template-columns: 1fr; } }
+.ana-fiche h3.cats-titre, .ana-conseils h3.cats-titre { font-size: 15px; margin: 20px 0 10px; }
+.ana-conseils h3.cats-titre { margin-top: 0; }
+
 </style>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 </head>
@@ -625,6 +652,10 @@ tbody tr { transition: background-color .15s; }
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 16.6 9 10.1l4 4 5.6-5.6h-3.1v-2h6.5V13h-2V9.9l-7 7-4-4-5.1 5.1zM3 19.5h18v2H3z"/></svg>
         <span>Prévisionnel</span>
       </a>
+      <a href="#analyses" data-route="analyses" class="r-plus" data-desc="Valorisation des actions, veille, recherche">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 3a7.5 7.5 0 0 1 6 12l4.3 4.3-1.5 1.5-4.3-4.3A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></svg>
+        <span>Analyses</span>
+      </a>
       <a href="#locatif" data-route="locatif" class="r-plus" data-desc="Loyers, charges et rentabilité">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 7a4.5 4.5 0 1 1 3.6 4.4L10 13.5H8v2H6v2H3v-3l5.6-5.6A4.5 4.5 0 0 1 8.5 7zm4.5-1.5a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM13 15h8v6h-8z"/></svg>
         <span>Locatif</span>
@@ -633,7 +664,7 @@ tbody tr { transition: background-color .15s; }
         <span>Paramètres</span>
       </a>
       <!-- Téléphone seulement : regroupe les onglets .r-plus dans un panneau -->
-      <button type="button" class="t-plus" id="btn-plus" aria-haspopup="dialog" aria-label="Plus : Conseils, Immobilier, Locatif, Paramètres">
+      <button type="button" class="t-plus" id="btn-plus" aria-haspopup="dialog" aria-label="Plus : Conseils, Immobilier, Analyses, Locatif, Paramètres">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="2.3"/><circle cx="12" cy="12" r="2.3"/><circle cx="19" cy="12" r="2.3"/></svg>
         <span>Plus</span>
       </button>
@@ -801,10 +832,14 @@ async function loadFromGitHub(cfg) {
   // previsionnel.json est facultatif (hypothèses et photos mensuelles de la page Prévisionnel)
   let prevision = null;
   try { prevision = JSON.parse(await ghFetch(cfg, 'previsionnel.json')); } catch (e) { prevision = null; }
+  // analyses.json est facultatif (valorisation des actions et veille : scripts/analyser-actions.ps1)
+  let analyses = null;
+  try { analyses = JSON.parse(await ghFetch(cfg, 'analyses.json')); }
+  catch (e) { if (!/introuvable/.test(e.message)) erreurPositions = erreurPositions || 'analyses.json : ' + e.message; }
   let comptes, budget;
   try { comptes = JSON.parse(c); } catch (e) { throw new Error('comptes.json : JSON invalide (' + e.message + ').'); }
   try { budget = JSON.parse(b); } catch (e) { throw new Error('budget.json : JSON invalide (' + e.message + ').'); }
-  const M = buildModel({ comptes, soldes: parseCSV(s), transactions: parseCSV(t), budget, positions: parseCSV(p), operations: parseCSV(o), corrections, immobilier, prevision }, 'github');
+  const M = buildModel({ comptes, soldes: parseCSV(s), transactions: parseCSV(t), budget, positions: parseCSV(p), operations: parseCSV(o), corrections, immobilier, prevision, analyses }, 'github');
   if (erreurPositions) M.warnings.unshift('Données facultatives non chargées — ' + erreurPositions);
   return M;
 }
@@ -931,7 +966,7 @@ function buildModel(raw, source) {
   });
 
   const M = { comptes, soldes, transactions, budget, positions, operations, immobilier, source, chargeLe: new Date(), warnings, parCompte: {}, parLigne: {},
-    previsionDepot: raw.prevision || null };
+    previsionDepot: raw.prevision || null, analyses: raw.analyses?.actions ? raw.analyses : null };
   comptes.forEach(c => { M.parCompte[c.id] = []; });
   soldes.forEach(s => M.parCompte[s.compte].push(s));
   positions.forEach(p => { const k = p.compte + '|' + p.titre; (M.parLigne[k] = M.parLigne[k] || []).push(p); });
@@ -2621,6 +2656,8 @@ function pageEpargne(M, state) {
 
       ${encartRecos(M, groupe?.type || '', state)}
 
+      ${groupe ? comptesVue.filter(c => ['pea', 'cto'].includes(c.type)).map(c => carteValorisation(M, c, today, state)).join('') : ''}
+
       ${UI.card('Gains mensuels', UI.chart('ch-gains', 240), { sub: 'Variation de valeur hors versements, 12 derniers mois', cls: choix ? 'span-12' : 'span-6' })}
       ${choix ? '' : UI.card('Encours par compte', UI.chart('ch-comptes', 240), { sub: '24 derniers mois', cls: 'span-6' })}
 
@@ -2642,6 +2679,7 @@ function pageEpargne(M, state) {
       state.groupeEpargne = b.dataset.groupe; App.render({ garderScroll: b.classList.contains('onglet') });
     }));
     UI.suivreReplis(state);
+    brancherLiensAnalyses();
     if (parts.length) Charts.donut(document.getElementById('ch-repartition'), parts.map(p => p.label), parts.map(p => p.v), parts.map(p => p.c));
     // Clic (ou Entrée) sur une ligne : affiche / masque ses opérations
     document.querySelectorAll('tr.ligne-clic').forEach(tr => {
@@ -3082,12 +3120,14 @@ function pageRecommandations(M, state) {
         ${Object.entries(NIVEAUX).map(([k, n]) => `<button class="onglet" data-niveau="${k}" aria-pressed="${filtre === k}">${n.label} (${compte(k)})</button>`).join('')}
       </div>
       <section class="span-12"><ol class="recos">${liste}</ol></section>
+      ${carteAnalysesConseils(M)}
       ${comparaison ? UI.card(`Quitter ${esc(B.actuelle)} ? Passer à ${esc(B.neo)} ${esc(B.offreSup)} ?`, comparaison, { sub: 'Coûts, démarches et ce que l’offre supérieure vous rapporterait d’après vos 12 derniers mois', cls: 'span-12' }) : ''}
     </div>`;
   return { html, after() {
     document.querySelectorAll('.onglet[data-niveau]').forEach(b => b.addEventListener('click', () => {
       state.niveauReco = b.dataset.niveau; App.render({ garderScroll: true });
     }));
+    brancherLiensAnalyses();
   } };
 }
 
@@ -3994,6 +4034,254 @@ function pageLocatif(M, state) {
   <script>
 'use strict';
 
+/* ---------- Analyses : valorisation des actions et veille ----------
+   Lit analyses.json (scripts/analyser-actions.ps1 : Yahoo Finance + calculs ; commentaires du skill Claude Code
+   « analyse-action »). Juste valeur = médiane de l'objectif des analystes, des comparables et d'un DCF simplifié,
+   bornée par la fourchette des analystes. Rien ici ne modifie les autres chiffres de la page : la valorisation
+   s'affiche à côté (onglet Analyses, onglet PEA de l'Épargne, page Conseils). Ce sont des estimations, pas un
+   conseil en investissement. */
+
+const VERDICTS = {
+  'sous-evaluee': { label: 'Sous-évaluée', cls: 'good', ordre: 0 },
+  'legerement-sous-evaluee': { label: 'Légèrement sous-évaluée', cls: 'good', ordre: 1 },
+  'proche': { label: 'Proche de sa valeur', cls: 'neutral', ordre: 2 },
+  'legerement-surevaluee': { label: 'Légèrement surévaluée', cls: 'warning', ordre: 3 },
+  'surevaluee': { label: 'Surévaluée', cls: 'critical', ordre: 4 },
+  'etf': { label: 'ETF indiciel', cls: 'neutral', ordre: 5 },
+  'inconnu': { label: 'Non évaluable', cls: 'neutral', ordre: 6 },
+};
+const AVERTISSEMENT_ANALYSES = 'Estimations calculées automatiquement à partir des données publiques de Yahoo Finance (consensus des analystes, ratios) : elles peuvent être fausses ou datées. Ce ne sont pas des recommandations d’achat ou de vente ni un conseil en investissement personnalisé ; je ne suis pas conseiller financier agréé.';
+
+const Ana = {
+  liste: M => Object.values(M.analyses?.actions || {}),
+  verdict: a => VERDICTS[a?.verdict] || VERDICTS.inconnu,
+  badge: a => { const v = Ana.verdict(a); return `<span class="status ${v.cls}">${v.label}</span>`; },
+  // Fiche d'une ligne de positions.csv : par ticker, de préférence cotée à Paris
+  dePosition(M, p) {
+    if (!M.analyses || !p.ticker) return null;
+    const t = String(p.ticker).toUpperCase(), cands = Ana.liste(M).filter(a => a.ticker === t);
+    return cands.find(a => /\.PA$/.test(a.sym)) || cands[0] || null;
+  },
+  prix(a, v) {
+    if (v == null) return '—';
+    return a.devise === 'EUR' || !a.devise ? eur(v, true) : `${v.toLocaleString('fr-FR', { maximumFractionDigits: 2 })} ${esc(a.devise)}`;
+  },
+  num: (v, d = 1) => v == null ? '—' : v.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }),
+  ecart: v => v == null ? '<span class="muted">—</span>' : `<span class="${v >= 0.1 ? 'pos' : v <= -0.1 ? 'neg' : ''}">${pctSigned(v)}</span>`,
+  date: M => M.analyses?.genere ? D.fmt(M.analyses.genere.slice(0, 10)) : '—',
+  // Plus de 8 jours sans veille (prévue deux fois par semaine)
+  perimee: M => { const g = M.analyses?.genere; return g ? (Date.now() - new Date(g).getTime()) / 864e5 > 8 : false; },
+  // Lignes actuelles des comptes à positions, avec leur fiche
+  mesLignes(M) {
+    const today = D.today();
+    return F.comptesAvecPositions(M).flatMap(id => F.positionsAt(M, id, today).filter(p => p.quantite > 0).map(p => ({ p, compte: id, a: Ana.dePosition(M, p) })))
+      .filter(x => x.a);
+  },
+  opportunites: M => Ana.liste(M).filter(a => a.opportunite).sort((x, y) => y.ecart - x.ecart),
+};
+
+// Tableau compact de fiches (ligne cliquable : ouvre la fiche dans l'onglet Analyses)
+function tableAnalyses(rows, { avecPoids = false, total = 0, lien = false } = {}) {
+  return `<div class="table-wrap"><table class="table-analyses">
+    <thead><tr><th>Action</th><th>Secteur</th><th class="num">Cours</th><th class="num">Juste valeur</th><th class="num">Écart</th><th>Verdict</th><th class="num">Qualité</th>${avecPoids ? '<th class="num">Poids</th>' : ''}</tr></thead>
+    <tbody>${rows.map(({ a, v }) => `<tr class="ana-ligne${lien ? ' ana-clic' : ''}" data-sym="${esc(a.sym)}" ${lien ? 'tabindex="0" title="Ouvrir la fiche"' : ''} data-texte="${esc((a.nom + ' ' + a.sym + ' ' + a.ticker + ' ' + (a.secteur || '') + ' ' + (a.industrie || '')).toLowerCase())}">
+      <td><strong>${esc(a.nom)}</strong> <span class="muted small">${esc(a.sym)}</span>${a.commentaire ? ' <span class="muted small" title="Commentaire rédigé">✎</span>' : ''}</td>
+      <td class="small muted">${esc(a.secteur || (a.type === 'etf' ? 'ETF' : '—'))}</td>
+      <td class="num">${Ana.prix(a, a.cours)}</td>
+      <td class="num">${Ana.prix(a, a.justeValeur)}</td>
+      <td class="num">${Ana.ecart(a.ecart)}</td>
+      <td>${Ana.badge(a)}</td>
+      <td class="num">${a.qualite == null ? '<span class="muted">—</span>' : esc(a.qualite)}</td>
+      ${avecPoids ? `<td class="num muted">${pct(total ? v / total : null)}</td>` : ''}
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+// Fiche détaillée d'une action
+function ficheAction(M, a) {
+  const pos = Ana.mesLignes(M).filter(x => x.a.sym === a.sym);
+  const m = a.methodes || {}, o = a.objectif || {};
+  const ligneMethode = (nom, v, detail) => `<tr><td>${nom}</td><td class="num">${Ana.prix(a, v)}</td><td class="num">${v != null ? Ana.ecart(v / a.cours - 1) : '—'}</td><td class="small muted">${detail}</td></tr>`;
+  const methodes = a.type === 'etf' ? '' : `<h3 class="cats-titre">Les trois évaluations</h3>
+    <div class="table-wrap"><table><thead><tr><th>Méthode</th><th class="num">Valeur</th><th class="num">vs cours</th><th>Détail</th></tr></thead><tbody>
+      ${ligneMethode('Objectif des analystes', m.analystes, o.n ? `moyenne de ${esc(o.n)} analyste${o.n > 1 ? 's' : ''} · fourchette ${Ana.prix(a, o.bas)} à ${Ana.prix(a, o.haut)}` : 'pas de consensus')}
+      ${ligneMethode('Comparables', m.comparables, a.multiplePairs ? `${a.multiplePairs.type} médian ${Ana.num(a.multiplePairs.valeur, a.multiplePairs.type === 'P/ANC' ? 2 : 1)} sur ${esc(a.multiplePairs.n)} sociétés (${a.multiplePairs.niveau === 'secteur' ? 'secteur' : 'industrie'} « ${esc(a.multiplePairs.groupe || a.secteur)} »)` : 'pas assez de sociétés comparables')}
+      ${ligneMethode('DCF simplifié', m.dcf, a.dcf ? `croissance ${pct(a.dcf.croissance)} sur 5 ans puis ${pct(a.dcf.croissanceFinale)} · actualisation ${pct(a.dcf.actualisation)}` : 'bénéfice attendu négatif ou inconnu')}
+    </tbody><tfoot><tr><td>Juste valeur retenue</td><td class="num">${Ana.prix(a, a.justeValeur)}</td><td class="num">${Ana.ecart(a.ecart)}</td><td class="small muted">médiane des méthodes${a.bornee ? ', ramenée dans la fourchette des analystes' : ''} · confiance ${esc(a.confiance || '—')}</td></tr></tfoot></table></div>`;
+  const ratio = (label, v, title = '') => `<div class="ana-ratio" ${title ? `title="${esc(title)}"` : ''}><span class="muted small">${label}</span><strong>${v}</strong></div>`;
+  const ratios = `<div class="ana-ratios">
+    ${a.type === 'etf' ? ratio('Frais annuels', pct(a.frais)) : ''}
+    ${ratio('PER', Ana.num(a.per), 'Cours / bénéfice des 12 derniers mois')}
+    ${ratio('PER attendu', Ana.num(a.perFwd), 'Cours / bénéfice attendu sur l’année à venir')}
+    ${ratio('Cours / actif net', Ana.num(a.pb, 2))}
+    ${ratio('VE / EBITDA', Ana.num(a.evEbitda))}
+    ${ratio('Rendement', pct(a.rdt), 'Dividende annuel / cours')}
+    ${ratio('ROE', pct(a.roe), 'Rentabilité des capitaux propres')}
+    ${ratio('Marge opérationnelle', pct(a.marge))}
+    ${ratio('Dette / fonds propres', a.dette == null ? '—' : pct(a.dette / 100))}
+    ${ratio('Croissance BPA attendue', pctSigned(a.croissance))}
+    ${ratio('Croissance du CA', pctSigned(a.croissanceCA))}
+    ${ratio('Bêta', Ana.num(a.beta, 2), 'Sensibilité au marché (1 = comme le marché)')}
+    ${ratio('Sur 52 semaines', pctSigned(a.var52))}
+    ${ratio('vs plus haut 52 sem.', pctSigned(a.vsHaut52))}
+  </div>`;
+  const c = a.commentaire;
+  const hote = s => { try { return new URL(s).hostname || s; } catch { return s; } };
+  const liste = l => (Array.isArray(l) ? l : l ? [l] : []).map(x => `<li>${esc(x)}</li>`).join('');
+  const commentaire = c ? `<h3 class="cats-titre">Analyse rédigée <span class="muted small">au ${c.date ? esc(D.fmt(String(c.date))) : '—'}</span></h3>
+    ${c.resume ? `<p><strong>${esc(c.resume)}</strong></p>` : ''}
+    <div class="ana-theses">
+      <div class="ana-these good"><h4>Thèse haussière</h4><ul>${liste(c.haussier)}</ul></div>
+      <div class="ana-these critical"><h4>Thèse baissière</h4><ul>${liste(c.baissier)}</ul></div>
+    </div>
+    ${c.conclusion ? `<p>${esc(c.conclusion)}</p>` : ''}
+    ${Array.isArray(c.sources) && c.sources.length ? `<p class="small muted">Sources : ${c.sources.map(s => /^https?:\/\//.test(s) ? `<a class="link" href="${esc(s)}" target="_blank" rel="noopener noreferrer">${esc(hote(s))}</a>` : esc(s)).join(' · ')}</p>` : ''}`
+    : `<p class="small muted">Pas encore d’analyse rédigée : demandez à Claude « analyse ${esc(a.nom)} » (skill analyse-action) pour ajouter les thèses haussière et baissière.</p>`;
+  const detenu = pos.length ? `<div class="alert neutral small">Vous détenez ${pos.map(x => `${x.p.quantite.toLocaleString('fr-FR')} titre${x.p.quantite > 1 ? 's' : ''} (${esc(x.compte.toUpperCase())}${x.p.pru ? `, prix de revient ${eur(x.p.pru, true)}` : ''})`).join(', ')}.</div>` : '';
+  return UI.card(`${esc(a.nom)} <span class="muted small">${esc(a.sym)}</span>`, `
+    ${detenu}
+    <div class="kpis four">
+      ${UI.kpi('Cours', Ana.prix(a, a.cours), `${esc(a.place || '')}${a.devise && a.devise !== 'EUR' ? ` · ${esc(a.devise)}` : ''}`)}
+      ${UI.kpi('Juste valeur estimée', Ana.prix(a, a.justeValeur), a.confiance ? `confiance ${esc(a.confiance)}` : '')}
+      ${UI.kpi('Écart', a.ecart == null ? '—' : pctSigned(a.ecart), `${Ana.badge(a)}${a.ecartRelatif != null ? `<br><span class="muted small">${pctSigned(a.ecartRelatif)} vs médiane des actions suivies</span>` : ''}`)}
+      ${UI.kpi('Qualité', a.qualite == null ? '—' : `${a.qualite}/100`, 'ROE, marge, dette, croissance')}
+    </div>
+    ${a.alertes?.length ? `<ul class="ana-alertes">${a.alertes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+    ${methodes}
+    <h3 class="cats-titre">Ratios</h3>${ratios}
+    ${commentaire}`, { sub: `${esc([a.secteur, a.industrie].filter(Boolean).join(' · '))}${a.opportunite ? ' · <span class="status good">Opportunité de la veille</span>' : ''}`, cls: 'span-12 ana-fiche', actions: '<button type="button" class="btn ghost" id="ana-fermer">Fermer</button>' });
+}
+
+/* Onglet Analyses : recherche, mes lignes, opportunités, univers */
+function pageAnalyses(M, state) {
+  const titre = '<div class="page-h"><h1>Analyses</h1>';
+  if (!M.analyses) return { html: `${titre}<p class="muted">Valorisation des actions et veille</p></div><div class="grid">${UI.card('Pas encore d’analyses', `
+    <p>Le fichier <code>analyses.json</code> n’est pas dans le dépôt${M.source === 'demo' ? ' (mode démo)' : ''}.</p>
+    <p class="small muted">Lancez <code>scripts/analyser-actions.ps1</code> (ou demandez à Claude « lance la veille »), puis envoyez <code>donnees/data/analyses.json</code> dans le dossier data du dépôt.</p>`, { cls: 'span-12' })}</div>` };
+  const tout = Ana.liste(M), sel = M.analyses.actions[state.actionSel] || null;
+  const mes = Ana.mesLignes(M).map(x => ({ a: x.a, v: x.p.quantite * x.p.cours }));
+  // Une même action détenue sur deux comptes : une seule ligne, valeurs cumulées
+  const parSym = new Map();
+  mes.forEach(x => { const e = parSym.get(x.a.sym); if (e) e.v += x.v; else parSym.set(x.a.sym, { ...x }); });
+  const mesRows = [...parSym.values()].sort((x, y) => y.v - x.v), totalMes = mesRows.reduce((s, x) => s + x.v, 0);
+  const actionsMes = mesRows.filter(x => x.a.type === 'action' && x.a.ecart != null);
+  const compteV = k => actionsMes.filter(x => x.a.verdict.includes(k)).length;
+  const opps = Ana.opportunites(M);
+  const univers = tout.filter(a => a.type === 'action').sort((x, y) => (y.ecart ?? -9) - (x.ecart ?? -9));
+  const html = `${titre}<p class="muted">${tout.length} titres suivis · veille du ${Ana.date(M)}${M.analyses.ecartMedian != null ? ` · écart médian des actions suivies ${pctSigned(M.analyses.ecartMedian)} (biais optimiste des analystes)` : ''}</p></div>
+    <div class="grid">
+      ${Ana.perimee(M) ? `<div class="alert warning span-12">La dernière veille date du ${Ana.date(M)} : les cours et estimations peuvent avoir changé. Relancez <code>scripts/analyser-actions.ps1</code>.</div>` : ''}
+      <section class="card span-12 ana-recherche">
+        <label class="ana-champ"><span class="sr-only">Rechercher une action</span>
+          <input type="search" id="ana-q" placeholder="Rechercher une action : nom, ticker ou secteur (ex. Sanofi, TTE, banque)" autocomplete="off" value="${esc(state.anaQ || '')}">
+        </label>
+        <div id="ana-suggestions" class="ana-suggestions" role="listbox" aria-label="Résultats"></div>
+        <p class="small muted">Recherche sur les ${tout.length} titres suivis : SBF 120 et vos lignes. Une action absente : demandez à Claude « analyse &lt;nom&gt; », elle sera ajoutée à la veille.</p>
+      </section>
+      ${sel ? ficheAction(M, sel) : ''}
+      <section class="card span-12"><div class="kpis four">
+        ${UI.kpi('Vos actions sous-évaluées', `<span class="status good">${compteV('sous')}</span>`, `sur ${actionsMes.length} actions évaluées`)}
+        ${UI.kpi('Proches de leur valeur', `<span class="status neutral">${compteV('proche')}</span>`, 'écart de moins de 10 %')}
+        ${UI.kpi('Vos actions surévaluées', `<span class="status critical">${compteV('sur')}</span>`, 'écart de plus de 10 %')}
+        ${UI.kpi('Opportunités de la veille', `<span class="status good">${opps.length}</span>`, `sur ${univers.length} actions`)}
+      </div></section>
+      ${mesRows.length ? UI.card('Vos lignes', tableAnalyses(mesRows, { avecPoids: true, total: totalMes, lien: true }), { sub: 'Lignes actuelles de vos comptes-titres et PEA, de la plus grosse à la plus petite', cls: 'span-12' }) : ''}
+      ${UI.card('Opportunités de la veille', opps.length ? tableAnalyses(opps.map(a => ({ a })), { lien: true }) : UI.empty('Aucune action ne remplit tous les critères aujourd’hui.'),
+        { sub: 'Décote d’au moins 15 %, qualité d’au moins 50/100, décote d’au moins 10 points de plus que la médiane des actions suivies, au moins 2 méthodes qui ne divergent pas du simple au double, sans redressement attendu ni « piège de valeur », objectif des analystes au-dessus du cours', cls: 'span-12' })}
+      ${UI.repli('ana-univers', 'Toutes les actions suivies', tableAnalyses(univers.map(a => ({ a })), { lien: true }), { sub: `${univers.length} actions, de la plus décotée à la plus chère`, state })}
+      ${M.analyses.erreurs?.length ? UI.repli('ana-erreurs', 'Titres non analysés', `<ul class="small">${M.analyses.erreurs.map(e => `<li>${esc(e)}</li>`).join('')}</ul>`, { sub: `${M.analyses.erreurs.length} symbole${M.analyses.erreurs.length > 1 ? 's' : ''} à vérifier dans referentiels/univers-actions.json`, state }) : ''}
+      <section class="card span-12"><p class="small muted">${AVERTISSEMENT_ANALYSES} Méthode : juste valeur = médiane de l’objectif moyen des analystes, des comparables (multiple médian de l’industrie ou du secteur) et d’un DCF simplifié sur le bénéfice distribuable, bornée par la fourchette des objectifs des analystes. <strong>Biais à garder en tête :</strong> les objectifs des analystes sont en moyenne au-dessus des cours, donc les écarts aussi${M.analyses.ecartMedian != null ? ` (écart médian des actions suivies : ${pctSigned(M.analyses.ecartMedian)})` : ''} ; comparez une action à ce repère plutôt qu’à zéro. Qualité : rentabilité des capitaux propres, marge, endettement et croissance attendue. Détail dans <code>scripts/analyser-actions.ps1</code>.</p></section>
+    </div>`;
+  return { html, after() {
+    UI.suivreReplis(state);
+    const ouvrir = sym => { state.actionSel = sym; App.render(); };
+    document.querySelectorAll('tr.ana-ligne.ana-clic').forEach(tr => {
+      tr.addEventListener('click', () => ouvrir(tr.dataset.sym));
+      tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(tr.dataset.sym); } });
+    });
+    document.getElementById('ana-fermer')?.addEventListener('click', () => { state.actionSel = null; App.render({ garderScroll: true }); });
+    const q = document.getElementById('ana-q'), box = document.getElementById('ana-suggestions');
+    const norm = s => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const chercher = () => {
+      const t = norm(q.value.trim()); state.anaQ = q.value;
+      if (!t) { box.innerHTML = ''; return; }
+      const res = tout.map(a => {
+        const nom = norm(a.nom), tk = a.ticker.toLowerCase(), sym = a.sym.toLowerCase(), sect = norm((a.secteur || '') + ' ' + (a.industrie || ''));
+        const score = tk === t || sym === t ? 0 : nom.startsWith(t) ? 1 : nom.includes(t) ? 2 : tk.startsWith(t) ? 3 : sect.includes(t) ? 4 : 9;
+        return { a, score };
+      }).filter(x => x.score < 9).sort((x, y) => x.score - y.score || x.a.nom.localeCompare(y.a.nom)).slice(0, 8);
+      box.innerHTML = res.length ? res.map(({ a }) => `<button type="button" class="ana-sugg" role="option" data-sym="${esc(a.sym)}">
+          <span><strong>${esc(a.nom)}</strong> <span class="muted small">${esc(a.sym)} · ${esc(a.secteur || (a.type === 'etf' ? 'ETF' : ''))}</span></span>
+          <span>${a.ecart != null ? Ana.ecart(a.ecart) + ' ' : ''}${Ana.badge(a)}</span></button>`).join('')
+        : `<p class="small muted">« ${esc(q.value)} » n’est pas suivie. Demandez à Claude « analyse ${esc(q.value)} » : elle sera ajoutée à la veille avec sa fiche complète.</p>`;
+      box.querySelectorAll('.ana-sugg').forEach(b => b.addEventListener('click', () => { state.anaQ = ''; ouvrir(b.dataset.sym); }));
+    };
+    q.addEventListener('input', chercher);
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { const b = box.querySelector('.ana-sugg'); if (b) { e.preventDefault(); b.click(); } } });
+    if (q.value) chercher();
+  } };
+}
+
+/* Onglet PEA (page Épargne) : valorisation de chaque ligne */
+function carteValorisation(M, compte, today, state) {
+  if (!M.analyses) return '';
+  const lignes = F.positionsAt(M, compte.id, today).filter(p => p.quantite > 0);
+  const rows = lignes.map(p => ({ p, a: Ana.dePosition(M, p), v: p.quantite * p.cours })).sort((x, y) => y.v - x.v);
+  const avec = rows.filter(x => x.a);
+  if (!avec.length) return '';
+  const total = rows.reduce((s, x) => s + x.v, 0);
+  const evalues = avec.filter(x => x.a.type === 'action' && x.a.ecart != null);
+  const poidsV = k => evalues.filter(x => x.a.verdict.includes(k)).reduce((s, x) => s + x.v, 0);
+  const sansFiche = rows.filter(x => !x.a);
+  return UI.repli(`valo-${compte.id}`, `Valorisation des lignes — ${esc(compte.nom)}`, `
+    <div class="kpis">
+      ${UI.kpi('Sous-évaluées', `<span class="status good">${pct(total ? poidsV('sous') / total : null)}</span>`, `du portefeuille · ${evalues.filter(x => x.a.verdict.includes('sous')).length} ligne(s)`)}
+      ${UI.kpi('Proches de leur valeur', `<span class="status neutral">${pct(total ? poidsV('proche') / total : null)}</span>`, `${evalues.filter(x => x.a.verdict === 'proche').length} ligne(s)`)}
+      ${UI.kpi('Surévaluées', `<span class="status critical">${pct(total ? poidsV('sur') / total : null)}</span>`, `${evalues.filter(x => x.a.verdict.includes('sur')).length} ligne(s)`)}
+    </div>
+    <div class="table-wrap"><table class="table-analyses">
+      <thead><tr><th>Ligne</th><th class="num">Cours</th><th class="num">Juste valeur</th><th class="num">Écart</th><th>Verdict</th><th class="num">Qualité</th><th class="num">vs PRU</th><th class="num">Poids</th></tr></thead>
+      <tbody>${avec.map(({ p, a, v }) => `<tr class="ana-ligne ana-clic" data-sym="${esc(a.sym)}" tabindex="0" title="Ouvrir la fiche dans l’onglet Analyses">
+        <td><strong>${esc(p.titre)}</strong> <span class="muted small">${esc(a.sym)}</span></td>
+        <td class="num">${Ana.prix(a, a.cours)}</td><td class="num">${Ana.prix(a, a.justeValeur)}</td><td class="num">${Ana.ecart(a.ecart)}</td>
+        <td>${Ana.badge(a)}</td><td class="num">${a.qualite == null ? '<span class="muted">—</span>' : esc(a.qualite)}</td>
+        <td class="num">${p.pru ? pctSigned(p.cours / p.pru - 1) : '—'}</td><td class="num muted">${pct(v / total)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Cours et estimations de la veille du ${Ana.date(M)} (le cours peut différer de celui du relevé).${sansFiche.length ? ` Sans fiche : ${sansFiche.map(x => esc(x.p.titre)).join(', ')}.` : ''} Cliquez sur une ligne pour sa fiche détaillée. ${AVERTISSEMENT_ANALYSES}</p>`,
+    { sub: `veille du ${Ana.date(M)} · ${evalues.length} action${evalues.length > 1 ? 's' : ''} évaluée${evalues.length > 1 ? 's' : ''}, ${avec.length - evalues.length} ETF`, state, ouvert: true });
+}
+
+/* Page Conseils : synthèse de la valorisation et opportunités */
+function carteAnalysesConseils(M) {
+  if (!M.analyses) return '';
+  const mes = Ana.mesLignes(M).filter(x => x.a.type === 'action' && x.a.ecart != null);
+  const sur = mes.filter(x => x.a.verdict.includes('sur')).sort((x, y) => x.a.ecart - y.a.ecart);
+  const sous = mes.filter(x => x.a.verdict.includes('sous')).sort((x, y) => y.a.ecart - x.a.ecart);
+  const opps = Ana.opportunites(M).filter(a => !mes.some(x => x.a.sym === a.sym)).slice(0, 5);
+  const item = (a, extra = '') => `<li><a class="link" href="#analyses" data-sym="${esc(a.sym)}">${esc(a.nom)}</a> ${Ana.ecart(a.ecart)} <span class="muted small">${extra}</span></li>`;
+  const bloc = (t, l) => `<div><h3 class="cats-titre">${t}</h3>${l}</div>`;
+  return UI.card('Valorisation de vos actions et veille', `
+    <div class="ana-conseils">
+      ${bloc('Vos lignes surévaluées', sur.length ? `<ul>${sur.map(x => item(x.a, `cours ${Ana.prix(x.a, x.a.cours)}, juste valeur ${Ana.prix(x.a, x.a.justeValeur)}`)).join('')}</ul>` : '<p class="small muted">Aucune.</p>')}
+      ${bloc('Vos lignes sous-évaluées', sous.length ? `<ul>${sous.map(x => item(x.a, `qualité ${esc(x.a.qualite ?? '—')}`)).join('')}</ul>` : '<p class="small muted">Aucune.</p>')}
+      ${bloc('Opportunités hors portefeuille', opps.length ? `<ul>${opps.map(a => item(a, `${esc(a.secteur || '')} · qualité ${esc(a.qualite)}`)).join('')}</ul>` : '<p class="small muted">Aucune aujourd’hui.</p>')}
+    </div>
+    <p class="small muted">Une ligne surévaluée n’est pas forcément à vendre, ni une sous-évaluée à acheter : lisez la fiche et ses alertes avant toute décision. ${AVERTISSEMENT_ANALYSES} <a class="link" href="#analyses">Ouvrir les analyses →</a></p>`,
+    { sub: `Veille du ${Ana.date(M)} · ${mes.length} action${mes.length > 1 ? 's' : ''} en portefeuille évaluée${mes.length > 1 ? 's' : ''}`, cls: 'span-12' });
+}
+
+// Liens vers une fiche depuis les autres pages (PEA, Conseils) : ouvrent l'onglet Analyses sur l'action
+function brancherLiensAnalyses() {
+  document.querySelectorAll('[data-sym]:not(.ana-sugg)').forEach(el => {
+    if (el.closest('.ana-recherche') || location.hash === '#analyses') return;
+    const go = e => { e.preventDefault(); App.state.actionSel = el.dataset.sym; location.hash = 'analyses'; };
+    el.addEventListener('click', go);
+    if (el.tagName === 'TR') el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') go(e); });
+  });
+}
+
+</script>
+  <script>
+'use strict';
+
 const CFG_KEY = 'suivi-comptes.cfg';
 const THEME_KEY = 'suivi-comptes.theme';
 const store = {
@@ -4024,7 +4312,7 @@ function compterMontants(root) {
   });
 }
 
-const PAGES = { overview: pageOverview, recommandations: pageRecommandations, depenses: pageDepenses, epargne: pageEpargne, immobilier: pageImmobilier, previsionnel: pagePrevisionnel, locatif: pageLocatif, parametres: pageParametres };
+const PAGES = { overview: pageOverview, recommandations: pageRecommandations, depenses: pageDepenses, epargne: pageEpargne, immobilier: pageImmobilier, previsionnel: pagePrevisionnel, locatif: pageLocatif, analyses: pageAnalyses, parametres: pageParametres };
 
 const App = {
   M: null,
